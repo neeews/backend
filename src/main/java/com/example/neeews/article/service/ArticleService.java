@@ -261,7 +261,7 @@ public class ArticleService {
 
     // 점수 높은 순으로 들어오므로 각 묶음의 첫 기사가 그 사건의 대표가 된다.
     // 비그램은 기사마다 한 번만 만든다. 쌍마다 새로 만들면 일주일 치(수백 건)에서 비교 비용이 제곱으로 불어난다.
-    private static List<List<Article>> clusterByEvent(List<Article> candidates) {
+    static List<List<Article>> clusterByEvent(List<Article> candidates) {
         List<List<EventFeatures>> clusters = new ArrayList<>();
         for (Article candidate : candidates) {
             EventFeatures features = EventFeatures.of(candidate);
@@ -272,9 +272,67 @@ public class ArticleService {
                             cluster -> cluster.add(features),
                             () -> clusters.add(new ArrayList<>(List.of(features))));
         }
-        return clusters.stream()
-                .map(cluster -> cluster.stream().map(EventFeatures::article).toList())
-                .toList();
+        List<List<Article>> events = new ArrayList<>();
+        clusters.forEach(cluster -> splitAtBridge(cluster, events));
+        return events;
+    }
+
+    // 두 사건을 한 기사로 묶은 보도("한덕수 1심 선고…남경주 참여재판도 결론")는 요약이 양쪽 사건과 모두 겹쳐
+    // 서로 다른 사건을 한 묶음으로 잇는다. 기사 하나를 빼면 각자 여러 매체가 보도한 덩어리로 갈라지면 거기서 나눈다.
+    // 문턱값을 올리는 방법은 일주일 치 483건에서 정상 묶음을 20개씩 쪼갰고, 이 방법은 그 한 묶음만 갈랐다.
+    private static void splitAtBridge(List<EventFeatures> cluster, List<List<Article>> events) {
+        int size = cluster.size();
+        boolean[][] linked = new boolean[size][size];
+        for (int i = 0; i < size; i++) {
+            for (int j = i + 1; j < size; j++) {
+                linked[i][j] = linked[j][i] = cluster.get(i).isSameEvent(cluster.get(j));
+            }
+        }
+        for (int bridge = 0; bridge < size; bridge++) {
+            List<List<Integer>> eventParts = new ArrayList<>();
+            List<Integer> leftovers = new ArrayList<>(List.of(bridge));
+            for (List<Integer> part : connectedWithout(linked, bridge)) {
+                if (sourceCount(articlesAt(cluster, part)) >= MIN_SOURCES_PER_EVENT) eventParts.add(part);
+                else leftovers.addAll(part);
+            }
+            if (eventParts.size() < 2) continue;
+            // 한 매체만 남는 자투리를 따로 떼면 매체 수 조건에 걸려 사라지므로, 다리 기사와 함께
+            // 점수가 가장 높은 기사가 든 사건(맨 앞 덩어리)에 붙인다.
+            eventParts.get(0).addAll(leftovers);
+            for (List<Integer> part : eventParts) {
+                part.sort(Comparator.naturalOrder());
+                splitAtBridge(part.stream().map(cluster::get).collect(Collectors.toCollection(ArrayList::new)), events);
+            }
+            return;
+        }
+        events.add(cluster.stream().map(EventFeatures::article).toList());
+    }
+
+    private static List<List<Integer>> connectedWithout(boolean[][] linked, int excluded) {
+        int size = linked.length;
+        boolean[] visited = new boolean[size];
+        visited[excluded] = true;
+        List<List<Integer>> parts = new ArrayList<>();
+        for (int start = 0; start < size; start++) {
+            if (visited[start]) continue;
+            List<Integer> part = new ArrayList<>(List.of(start));
+            visited[start] = true;
+            for (int k = 0; k < part.size(); k++) {
+                int current = part.get(k);
+                for (int next = 0; next < size; next++) {
+                    if (!visited[next] && linked[current][next]) {
+                        visited[next] = true;
+                        part.add(next);
+                    }
+                }
+            }
+            parts.add(part);
+        }
+        return parts;
+    }
+
+    private static List<Article> articlesAt(List<EventFeatures> cluster, List<Integer> indexes) {
+        return indexes.stream().map(i -> cluster.get(i).article()).toList();
     }
 
     // 한 매체가 같은 사건을 여러 번 써도 한 곳으로 센다. 매체 수가 곧 중요도 신호이기 때문이다.
