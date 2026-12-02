@@ -146,6 +146,14 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("UPDATE Article a SET a.viewCount = a.viewCount + 1, a.lastViewedAt = :now WHERE a.id = :id")
     void recordView(@Param("id") Long id, @Param("now") LocalDateTime now);
 
+    // 설명 생성은 LLM 응답을 수십 초 기다린다. 미리 읽은 엔티티를 save하면 그사이 바뀐 조회수·이미지 캐시를 옛 값으로 덮으므로 세 컬럼만 바꾼다.
+    @Modifying
+    @Transactional
+    @Query("UPDATE Article a SET a.aiWhyImportant = :whyImportant, a.aiBackground = :background, a.aiExplainedAt = :now " +
+           "WHERE a.id = :id AND a.aiWhyImportant IS NULL")
+    int updateAiExplanation(@Param("id") Long id, @Param("whyImportant") String whyImportant,
+                            @Param("background") String background, @Param("now") LocalDateTime now);
+
     @Query("SELECT a FROM Article a WHERE a.cachedImagePath IS NOT NULL AND a.lastViewedAt < :threshold")
     List<Article> findExpiredCachedImages(@Param("threshold") LocalDateTime threshold);
 

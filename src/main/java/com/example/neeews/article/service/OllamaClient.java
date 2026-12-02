@@ -37,6 +37,10 @@ public class OllamaClient {
     }
 
     public String generate(String prompt) {
+        return generate(prompt, MAX_OUTPUT_TOKENS);
+    }
+
+    public String generate(String prompt, int maxOutputTokens) {
         try {
             OllamaResponse body = restClient.post()
                     .uri("/api/generate")
@@ -48,7 +52,7 @@ public class OllamaClient {
                             "keep_alive", KEEP_ALIVE,
                             "options", Map.of(
                                     "temperature", TEMPERATURE,
-                                    "num_predict", MAX_OUTPUT_TOKENS)))
+                                    "num_predict", maxOutputTokens)))
                     .retrieve()
                     .body(OllamaResponse.class);
 

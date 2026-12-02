@@ -69,6 +69,15 @@ public class Article {
 
     private LocalDateTime aiSummarizedAt;
 
+    // 오늘의 사건 대표 기사에만 붙는다. 뉴스만 읽어서는 맥락이 없어 상식이 쌓이지 않기 때문이다.
+    @Column(columnDefinition = "TEXT")
+    private String aiWhyImportant;
+
+    @Column(columnDefinition = "TEXT")
+    private String aiBackground;
+
+    private LocalDateTime aiExplainedAt;
+
     // 서비스 노출용 중요도. 라벨링 데이터셋(article_importance_labels)과 분리해 둔다.
     // 같은 테이블에 쌓으면 모델 학습·채점용 라벨과 섞여 채점이 오염된다.
     @Enumerated(EnumType.STRING)
@@ -125,6 +134,10 @@ public class Article {
     public void updateAiSummary(String aiSummary) {
         this.aiSummary = aiSummary;
         this.aiSummarizedAt = LocalDateTime.now();
+    }
+
+    public boolean hasAiExplanation() {
+        return aiWhyImportant != null;
     }
 
     public void updateCategory(String category) {

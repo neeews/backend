@@ -185,7 +185,7 @@ public class ArticleService {
                 .filter(cluster -> sourceCount(cluster) >= MIN_SOURCES_PER_EVENT)
                 .sorted(Comparator.comparingLong(ArticleService::sourceCount).reversed())
                 .limit(TODAY_MAX_EVENTS)
-                .map(cluster -> DailySummaryResponse.from(cluster.get(0)))
+                .map(cluster -> DailySummaryResponse.of(cluster, sourceCount(cluster)))
                 .toList();
     }
 
