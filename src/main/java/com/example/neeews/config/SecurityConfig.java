@@ -43,6 +43,7 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/images/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/articles", "/articles/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/search").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/cards", "/quizzes/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/news/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/models/**", "/papers", "/papers/**", "/stack-updates").permitAll()
                         // 메일의 수신 거부 링크는 로그인 없이 누른다. 사용자는 추측할 수 없는 토큰으로 가린다.
