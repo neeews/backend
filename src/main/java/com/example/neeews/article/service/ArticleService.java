@@ -39,7 +39,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ArticleService {
 
-    private static final int HEADLINES_PER_CATEGORY = 5;
+    // 분야별로는 꼭 봐야 할 것만 남긴다. 전체 목록은 따로 있다.
+    private static final int HEADLINES_PER_CATEGORY = 3;
+    // AI/개발은 홈에 별도 섹션이 있어 분야별 주요 기사에서는 뺀다.
+    private static final String DEV_CATEGORY = "AI/개발";
     private static final List<String> CATEGORY_ORDER =
             List.of("정치", "경제", "사회", "세계", "IT/과학", "AI/개발", "생활/문화", "연예/문화", "스포츠");
 
@@ -77,8 +80,8 @@ public class ArticleService {
     private static final int TODAY_MIN_COUNT = 5;
     // 한 매체만 쓴 일은 그날의 사건이라기보다 그 매체가 고른 기사에 가깝다.
     private static final int MIN_SOURCES_PER_EVENT = 2;
-    // 건수를 고정하진 않지만, 큰 사건이 몰린 날 목록이 끝없이 길어지는 것만 막는다.
-    private static final int TODAY_MAX_EVENTS = 20;
+    // 하루 10분 안에 다 읽고 끝나는 목록이 목적이라, 보도한 매체가 많은 사건 몇 개만 남긴다.
+    private static final int TODAY_MAX_EVENTS = 5;
     // 달력의 주가 아니라 지금부터 7일을 본다. 달력 주로 자르면 월요일 아침 목록이 거의 비어 있다.
     private static final int WEEKLY_WINDOW_DAYS = 7;
     private static final int WEEKLY_MAX_EVENTS = 10;
@@ -141,6 +144,7 @@ public class ArticleService {
         Pageable limit = PageRequest.of(0, HEADLINE_CANDIDATE_LIMIT);
 
         List<String> categories = new ArrayList<>(articleRepository.findHeadlineCategories(from));
+        categories.remove(DEV_CATEGORY);
         categories.sort(Comparator.comparingInt(ArticleService::categoryOrder));
 
         List<HeadlineSectionResponse> sections = new ArrayList<>();

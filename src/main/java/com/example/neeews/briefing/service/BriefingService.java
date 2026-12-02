@@ -17,8 +17,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class BriefingService {
 
-    // 아침에 훑어보는 메일이라 사건은 오늘의 뉴스 상위 몇 건만 싣는다. 나머지는 사이트에서 본다.
-    private static final int EVENT_LIMIT = 7;
     private static final int DEV_ARTICLE_LIMIT = 5;
     private static final String DEV_CATEGORY = "AI/개발";
     // 매일 같은 시각에 보내므로 직전 발송 이후, 곧 하루치 소식을 담는다.
@@ -35,7 +33,7 @@ public class BriefingService {
         LocalDateTime since = PublishedTime.now().minusHours(LOOKBACK_HOURS);
         return new BriefingContent(
                 PublishedTime.today(),
-                articleService.getDailySummaries().stream().limit(EVENT_LIMIT).toList(),
+                articleService.getDailySummaries(),
                 articleService.getTopArticlesSince(DEV_CATEGORY, since, DEV_ARTICLE_LIMIT),
                 modelReleaseService.getNewlyVisibleSince(since),
                 stackUpdateService.getUpdatesSince(since));
