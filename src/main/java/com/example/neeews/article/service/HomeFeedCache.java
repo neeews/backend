@@ -3,6 +3,7 @@ package com.example.neeews.article.service;
 import com.example.neeews.article.dto.response.ArticleResponse;
 import com.example.neeews.article.dto.response.DailySummaryResponse;
 import com.example.neeews.article.dto.response.HeadlineSectionResponse;
+import com.example.neeews.article.dto.response.StoryResponse;
 import com.example.neeews.article.dto.response.WeeklyEventResponse;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -30,6 +31,7 @@ public class HomeFeedCache {
     private final Cache<String, List<HeadlineSectionResponse>> headlines = newCache(FEED_TTL);
     private final Cache<String, List<DailySummaryResponse>> dailySummaries = newCache(DAILY_SUMMARY_TTL);
     private final Cache<String, List<WeeklyEventResponse>> weeklyEvents = newCache(WEEKLY_EVENTS_TTL);
+    private final Cache<String, List<StoryResponse>> stories = newCache(WEEKLY_EVENTS_TTL);
 
     public List<ArticleResponse> articles(String key, Supplier<List<ArticleResponse>> loader) {
         return articleLists.get(key, k -> loader.get());
@@ -45,6 +47,10 @@ public class HomeFeedCache {
 
     public List<WeeklyEventResponse> weeklyEvents(Supplier<List<WeeklyEventResponse>> loader) {
         return weeklyEvents.get("week", k -> loader.get());
+    }
+
+    public List<StoryResponse> stories(Supplier<List<StoryResponse>> loader) {
+        return stories.get("stories", k -> loader.get());
     }
 
     private static <T> Cache<String, T> newCache(Duration ttl) {

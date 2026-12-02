@@ -8,6 +8,7 @@ import com.example.neeews.article.dto.response.ArticleDetailResponse;
 import com.example.neeews.article.dto.response.ArticleResponse;
 import com.example.neeews.article.dto.response.DailySummaryResponse;
 import com.example.neeews.article.dto.response.HeadlineSectionResponse;
+import com.example.neeews.article.dto.response.StoryResponse;
 import com.example.neeews.article.dto.response.WeeklyEventResponse;
 import com.example.neeews.article.repository.ArticleRepository;
 import com.example.neeews.articleread.service.ArticleReadService;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -85,6 +87,11 @@ public class ArticleService {
     // 달력의 주가 아니라 지금부터 7일을 본다. 달력 주로 자르면 월요일 아침 목록이 거의 비어 있다.
     private static final int WEEKLY_WINDOW_DAYS = 7;
     private static final int WEEKLY_MAX_EVENTS = 10;
+    // 하루만 보도된 사건은 타임라인이 한 줄이라 이어지는 이슈로 보지 않는다.
+    private static final int STORY_MIN_DAYS = 2;
+    // 자정을 사이에 둔 몇 분 차이의 보도가 이틀짜리 이슈로 잡히지 않게 한다.
+    private static final long STORY_MIN_SPAN_HOURS = 12;
+    private static final int STORY_MAX_COUNT = 5;
     // 같은 사건을 여러 매체가 쓰면 상위 칸이 한 사건으로 채워져, 넉넉히 뽑은 뒤 사건별로 하나씩 고른다.
     private static final int CATEGORY_TOP_CANDIDATE_LIMIT = 30;
     private static final int POPULAR_WINDOW_DAYS = 7;
@@ -212,6 +219,37 @@ public class ArticleService {
                 .limit(WEEKLY_MAX_EVENTS)
                 .map(cluster -> WeeklyEventResponse.of(cluster, sourceCount(cluster)))
                 .toList();
+    }
+
+    // 이번 주 꼭 알아야 할 일과 같은 일주일 치 묶음에서, 이틀 이상 이어진 사건만 최근에 움직인 순으로 고른다.
+    public List<StoryResponse> getStories() {
+        return homeFeedCache.stories(this::loadStories);
+    }
+
+    private List<StoryResponse> loadStories() {
+        List<Article> candidates = articleRepository.findSummarizedImportantSince(
+                PublishedTime.now().minusDays(WEEKLY_WINDOW_DAYS), summaryMinScore);
+        Comparator<List<Article>> byLastPublished = Comparator.comparing(ArticleService::lastPublishedAt);
+        return clusterByEvent(candidates).stream()
+                .filter(cluster -> sourceCount(cluster) >= MIN_SOURCES_PER_EVENT)
+                .filter(cluster -> publishedDays(cluster) >= STORY_MIN_DAYS)
+                .filter(cluster -> Duration.between(firstPublishedAt(cluster), lastPublishedAt(cluster)).toHours() >= STORY_MIN_SPAN_HOURS)
+                .sorted(byLastPublished.reversed())
+                .limit(STORY_MAX_COUNT)
+                .map(cluster -> StoryResponse.of(cluster, sourceCount(cluster)))
+                .toList();
+    }
+
+    private static long publishedDays(List<Article> cluster) {
+        return cluster.stream().map(a -> a.getPublishedAt().toLocalDate()).distinct().count();
+    }
+
+    private static LocalDateTime firstPublishedAt(List<Article> cluster) {
+        return cluster.stream().map(Article::getPublishedAt).min(Comparator.naturalOrder()).orElseThrow();
+    }
+
+    private static LocalDateTime lastPublishedAt(List<Article> cluster) {
+        return cluster.stream().map(Article::getPublishedAt).max(Comparator.naturalOrder()).orElseThrow();
     }
 
     @Transactional(readOnly = true)

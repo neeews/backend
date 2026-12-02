@@ -4,6 +4,7 @@ import com.example.neeews.article.dto.response.ArticleDetailResponse;
 import com.example.neeews.article.dto.response.ArticleResponse;
 import com.example.neeews.article.dto.response.DailySummaryResponse;
 import com.example.neeews.article.dto.response.HeadlineSectionResponse;
+import com.example.neeews.article.dto.response.StoryResponse;
 import com.example.neeews.article.dto.response.WeeklyEventResponse;
 import com.example.neeews.article.service.ArticleService;
 import com.example.neeews.security.AuthUtils;
@@ -74,6 +75,11 @@ public class ArticleController {
     public ResponseEntity<Map<String, List<WeeklyEventResponse>>> getWeeklyEvents(Authentication authentication) {
         String email = AuthUtils.resolveEmail(authentication);
         return ResponseEntity.ok(Map.of("events", articleService.getWeeklyEvents(email)));
+    }
+
+    @GetMapping("/stories")
+    public ResponseEntity<Map<String, List<StoryResponse>>> getStories() {
+        return ResponseEntity.ok(Map.of("stories", articleService.getStories()));
     }
 
     @GetMapping("/{id}")
