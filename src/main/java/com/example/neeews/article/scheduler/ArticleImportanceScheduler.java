@@ -9,6 +9,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -16,6 +18,8 @@ import org.springframework.stereotype.Component;
 public class ArticleImportanceScheduler {
 
     private final ArticleImportanceAiService articleImportanceAiService;
+    // 수집 직후 이벤트(RSS 스레드)와 cron(다른 스레드)이 겹치면 같은 후보를 두 번 크롤링·판정한다.
+    private final AtomicBoolean running = new AtomicBoolean(false);
 
     // RSS 수집이 끝나면 곧바로 새 기사를 판정한다. 이벤트는 동기라 수집 스레드에서 이어 실행된다.
     @EventListener
@@ -27,10 +31,16 @@ public class ArticleImportanceScheduler {
     // muni 호출이 실패한 기사와 한 번에 못 끝낸 밀린 기사를 이어서 처리한다.
     @Scheduled(cron = "0 5/30 * * * *")
     public void judge() {
+        if (!running.compareAndSet(false, true)) {
+            log.info("[주요기사] 이전 판정이 실행 중이라 건너뜀");
+            return;
+        }
         try {
             articleImportanceAiService.judgeBatch();
         } catch (Exception e) {
             log.error("[주요기사] 배치 실행 실패", e);
+        } finally {
+            running.set(false);
         }
     }
 }
