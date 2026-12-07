@@ -108,4 +108,14 @@ class CoverageRankingTest {
 
         assertThat(ids(CoverageRanking.of(List.of(hearing)).pick(5, 5, 1, c -> true, List.of()))).containsExactly(24L);
     }
+
+    @Test
+    void 요약이_준비된_기사가_여럿이면_최신_기사를_보여준다() {
+        ArticleDigest older = new ArticleDigest(31L, NewsSource.HANKYUNG, "경제", "LG엔솔 사이버공격에 글로벌 생산 중단",
+                HACK_LEAD, 0.9, LocalDateTime.of(2026, 12, 6, 9, 0), true, true, false);
+        ArticleDigest newer = new ArticleDigest(32L, NewsSource.KHAN_ECONOMY, "경제", "LG엔솔 사이버공격에 글로벌 생산 중단",
+                HACK_LEAD, 0.5, LocalDateTime.of(2026, 12, 7, 9, 0), true, true, false);
+
+        assertThat(ids(CoverageRanking.of(List.of(older, newer)).pick(1, 1, 2, c -> true, List.of()))).containsExactly(32L);
+    }
 }

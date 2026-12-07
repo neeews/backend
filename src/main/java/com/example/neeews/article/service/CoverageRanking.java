@@ -7,10 +7,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -30,11 +28,13 @@ final class CoverageRanking {
 
     // 여러 매체가 똑같이 싣지만 읽을 소식은 아닌 글이다. "[경제계 인사] KT"는 9개 매체로 일주일 치 1위였다.
     private static final Pattern NOTICE_TITLE = Pattern.compile(
-            "^\\s*[\\[<(【][^\\])>】]*(인사(?!청문|이트)|부고|부음|사진|포토|화보|영상|자막뉴스|랭킹뉴스|날씨|운세|전문(?!가|기자|위원)|오늘의)[^\\])>】]*[\\])>】]");
+            "^\\s*[\\[<(【][^\\])>】]*(인사(?!청문|이트)|부고|부음|사진|포토|화보|영상|쇼츠|자막뉴스|랭킹뉴스|날씨|운세|전문(?!가|기자|위원)|오늘의)[^\\])>】]*[\\])>】]");
     // 이미 만든 요약·설명을 먼저 쓰고, 없으면 본문이 짧아 요약하지 못하는 기사를 피한다.
+    // 준비된 정도가 같으면 최신 기사를 쓴다. 판결이 확정된 뒤에도 전날 쓴 "내일 선고" 기사가 나온 적이 있다.
     private static final Comparator<ArticleDigest> BY_READINESS = Comparator.comparing(ArticleDigest::summarized)
             .thenComparing(ArticleDigest::summarizable)
             .thenComparing(ArticleDigest::explained)
+            .thenComparing(ArticleDigest::publishedAt)
             .reversed();
 
     private static final Pattern HTML_TAG = Pattern.compile("<[^>]*>");
@@ -94,26 +94,35 @@ final class CoverageRanking {
     List<Pick> pick(int limit, int maxPerCategory, int minSources, Predicate<String> category, List<Pick> already) {
         List<Pick> picked = new ArrayList<>();
         Map<String, Integer> perCategory = new HashMap<>();
-        Set<Long> used = already.stream().map(p -> p.article().id()).collect(Collectors.toCollection(HashSet::new));
+        List<Pick> shown = new ArrayList<>(already);
         for (Entry entry : ranked) {
             if (picked.size() >= limit || entry.sourceCount < minSources) break;
             String own = entry.article.category();
             if (!category.test(own) || perCategory.getOrDefault(own, 0) >= maxPerCategory) continue;
-            if (entry.isMisfiled() || isRepeated(entry, already) || isRepeated(entry, picked)) continue;
-            ArticleDigest article = entry.mostReady(used);
-            used.add(article.id());
-            picked.add(new Pick(entry, article));
+            if (entry.isMisfiled() || isRepeated(entry, shown)) continue;
+            Pick pick = new Pick(entry, mostReady(entry, shown));
+            shown.add(pick);
+            picked.add(pick);
             perCategory.merge(own, 1, Integer::sum);
         }
         return picked;
     }
 
     private static boolean isRepeated(Entry entry, List<Pick> picks) {
-        return picks.stream().map(Pick::entry).anyMatch(other -> {
+        return picks.stream().flatMap(p -> Stream.of(p.entry, p.representative)).anyMatch(other -> {
             double title = overlap(entry.title, other.title);
             double lead = overlap(entry.lead, other.lead);
             return title >= REPEATED_SINGLE_OVERLAP || lead >= REPEATED_SINGLE_OVERLAP || title + lead >= REPEATED_OVERLAP;
         });
+    }
+
+    // 새 기사가 들어올 때마다 1위 기사가 바뀌면 이미 만든 요약·설명을 버리게 된다. 같은 일을 다룬 기사 중 준비된 것을 먼저 쓴다.
+    // 두 가지 일에 걸친 기사로 바꾸면 이미 보여준 일이 다시 나올 수 있어, 바꿀 기사도 겹침을 거른다.
+    private static Entry mostReady(Entry entry, List<Pick> shown) {
+        return Stream.concat(Stream.of(entry), entry.related.stream())
+                .filter(e -> e.article.category().equals(entry.article.category()) && !isRepeated(e, shown))
+                .min(Comparator.comparing(e -> e.article, BY_READINESS))
+                .orElse(entry);
     }
 
     // 자카드 대신 짧은 쪽 기준 겹침 비율을 쓴다. 매체마다 제목 길이가 두 배씩 차이 나서, 합집합으로 나누면 값이 절반으로 깎인다.
@@ -151,7 +160,11 @@ final class CoverageRanking {
         return found.stream().mapToInt(Integer::intValue).sorted().distinct().toArray();
     }
 
-    record Pick(Entry entry, ArticleDigest article) {
+    record Pick(Entry entry, Entry representative) {
+
+        ArticleDigest article() {
+            return representative.article;
+        }
 
         int sourceCount() {
             return entry.sourceCount;
@@ -183,16 +196,6 @@ final class CoverageRanking {
             Map<String, Long> counts = withRelated().collect(Collectors.groupingBy(ArticleDigest::category, Collectors.counting()));
             long own = counts.get(article.category());
             return counts.values().stream().anyMatch(count -> count > own);
-        }
-
-        // 새 기사가 들어올 때마다 1위 기사가 바뀌면 이미 만든 요약·설명을 버리게 된다. 같은 일을 다룬 기사 중 준비된 것을 먼저 쓴다.
-        // 두 가지 일을 함께 다룬 기사는 양쪽에서 뽑힐 수 있어, 이미 쓴 기사는 뺀다.
-        private ArticleDigest mostReady(Set<Long> used) {
-            return withRelated()
-                    .filter(a -> a.category().equals(article.category()) && !used.contains(a.id()))
-                    .sorted(BY_READINESS)
-                    .findFirst()
-                    .orElse(article);
         }
 
         private Stream<ArticleDigest> withRelated() {
