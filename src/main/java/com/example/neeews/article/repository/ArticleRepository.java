@@ -2,6 +2,7 @@ package com.example.neeews.article.repository;
 
 import com.example.neeews.article.domain.Article;
 import com.example.neeews.article.domain.Importance;
+import com.example.neeews.article.dto.ArticleDigest;
 import com.example.neeews.rss.domain.NewsSource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -162,28 +163,21 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     List<Article> findByTitleContaining(String keyword);
 
-    // 오늘의 뉴스는 요약문 자체가 본문이라 요약이 달린 기사만 후보다.
-    // HIGH 컷(0.5)은 하루 1,500건이 넘어 요약 배치가 따라잡지 못한다. 그래서 노출 기준은
-    // HIGH 여부가 아니라 app.summary.min-score로 따로 잡은 더 높은 점수 컷을 쓴다.
-    @Query("SELECT a FROM Article a WHERE a.publishedAt >= :from " +
-           "AND a.aiSummary IS NOT NULL " +
-           "AND a.aiImportanceScore >= :minScore " +
-           "ORDER BY a.aiImportanceScore DESC, a.publishedAt DESC")
-    List<Article> findSummarizedImportantSince(@Param("from") LocalDateTime from,
-                                               @Param("minScore") double minScore);
+    // 본문은 사건을 특정하는 정보가 모인 앞 400자만 읽는다. 전체를 비교하면 같은 배경 설명을 공유하는 다른 일까지 닮아 보인다.
+    @Query("SELECT new com.example.neeews.article.dto.ArticleDigest(a.id, a.source, a.category, a.title, " +
+           "SUBSTRING(a.description, 1, 400), a.aiImportanceScore, a.publishedAt, " +
+           "CASE WHEN LENGTH(a.description) >= :minBodyLength THEN true ELSE false END, " +
+           "CASE WHEN a.aiSummary IS NULL THEN false ELSE true END, " +
+           "CASE WHEN a.aiWhyImportant IS NULL THEN false ELSE true END) " +
+           "FROM Article a WHERE a.publishedAt >= :from " +
+           "AND a.aiImportance = com.example.neeews.article.domain.Importance.HIGH " +
+           "AND a.aiImportanceScore IS NOT NULL AND a.category IN :categories")
+    List<ArticleDigest> findDigestsSince(@Param("from") LocalDateTime from,
+                                         @Param("categories") List<String> categories,
+                                         @Param("minBodyLength") int minBodyLength);
 
-    // 본문이 짧은 기사를 걸러내지 않으면 배치가 멈춘다. 요약에 실패한 기사는 aiSummary가 NULL로 남고,
-    // 점수가 최상위면 다음 시간에도 정렬 맨 앞에 다시 뽑혀 자리를 영구 점거한다(실제로 7건이 8칸 중 7칸을 막고 있었다).
-    // 중요도 판정이 이미 원문 크롤링을 시도해 본문을 저장하므로, 그러고도 짧으면 크롤링해도 안 나오는 기사다.
-    @Query("SELECT a FROM Article a WHERE a.publishedAt >= :from " +
-           "AND a.aiSummary IS NULL " +
-           "AND a.aiImportanceScore >= :minScore " +
-           "AND LENGTH(a.description) >= :minBodyLength " +
-           "ORDER BY a.aiImportanceScore DESC, a.publishedAt DESC")
-    List<Article> findUnsummarizedImportant(@Param("from") LocalDateTime from,
-                                            @Param("minScore") double minScore,
-                                            @Param("minBodyLength") int minBodyLength,
-                                            Pageable pageable);
+    @Query("SELECT COUNT(a) FROM Article a WHERE a.id IN :ids AND LENGTH(a.description) >= :minBodyLength")
+    long countSummarizable(@Param("ids") List<Long> ids, @Param("minBodyLength") int minBodyLength);
 
     // 아직 아무도 라벨을 안 매긴 기사 — AI 자동 라벨링 대상 조회용
     @Query("SELECT a FROM Article a WHERE NOT EXISTS " +
@@ -231,18 +225,6 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
            "AND a.category IS NOT NULL ORDER BY a.publishedAt DESC")
     List<Article> findUnjudged(@Param("from") LocalDateTime from, Pageable pageable);
 
-    @Query("SELECT DISTINCT a.category FROM Article a " +
-           "WHERE a.aiImportance = com.example.neeews.article.domain.Importance.HIGH " +
-           "AND a.publishedAt >= :from AND a.category IS NOT NULL")
-    List<String> findHeadlineCategories(@Param("from") LocalDateTime from);
-
-    @Query("SELECT a FROM Article a WHERE a.category = :category AND a.publishedAt >= :from " +
-           "AND a.aiImportance = com.example.neeews.article.domain.Importance.HIGH " +
-           "ORDER BY a.aiImportanceScore DESC, a.publishedAt DESC")
-    List<Article> findHeadlines(@Param("category") String category,
-                                @Param("from") LocalDateTime from,
-                                Pageable pageable);
-
     long countByAiImportanceIsNullAndPublishedAtAfter(LocalDateTime from);
 
     long countByFetchedAtAfter(LocalDateTime from);
@@ -257,22 +239,6 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     @Query("SELECT MAX(a.aiSummarizedAt) FROM Article a")
     LocalDateTime findLastSummarizedAt();
-
-    // 요약 배치가 실제로 집어갈 수 있는 밀린 건수. 조건을 findUnsummarizedImportant와 맞춰야
-    // "밀렸다"는 수치가 배치의 실제 대상과 어긋나지 않는다.
-    @Query("SELECT COUNT(a) FROM Article a WHERE a.publishedAt >= :from " +
-           "AND a.aiSummary IS NULL " +
-           "AND a.aiImportanceScore >= :minScore " +
-           "AND LENGTH(a.description) >= :minBodyLength")
-    long countSummaryBacklog(@Param("from") LocalDateTime from,
-                             @Param("minScore") double minScore,
-                             @Param("minBodyLength") int minBodyLength);
-
-    @Query("SELECT COUNT(a) FROM Article a WHERE a.publishedAt >= :from " +
-           "AND a.aiSummary IS NOT NULL " +
-           "AND a.aiImportanceScore >= :minScore")
-    long countSummarizedImportantSince(@Param("from") LocalDateTime from,
-                                       @Param("minScore") double minScore);
 
     // 본문 확보에 실패한 기사는 상세 조회가 재시도 방지로 contentCrawled를 세워두기도 한다.
     // 크롤러를 고친 뒤 그 기사까지 다시 긁으려면 플래그만 볼 게 아니라 본문 길이도 함께 봐야 한다.

@@ -79,9 +79,10 @@ public class BriefingRenderer {
                 .append("<h1 style=\"font-size:22px;margin:24px 0 4px;\">neeews 아침 브리핑</h1>")
                 .append("<p style=\"").append(META_STYLE).append("margin:0;\">").append(escape(date)).append("</p>");
 
-        if (!content.events().isEmpty()) {
-            section(html, "오늘의 주요 사건");
-            content.events().forEach(event -> item(html, link(articleUrl(event.getId()), event.getSummary())));
+        if (!content.highlights().isEmpty()) {
+            section(html, "오늘의 기사");
+            content.highlights().forEach(article -> item(html, link(articleUrl(article.getId()), article.getTitle())
+                    + (article.getSummary() == null ? "" : "<br>" + escape(article.getSummary()))));
         }
         if (!content.devArticles().isEmpty()) {
             section(html, "AI·개발");
@@ -110,10 +111,13 @@ public class BriefingRenderer {
 
     private String text(BriefingContent content, String date, String unsubscribeUrl) {
         StringBuilder text = new StringBuilder("neeews 아침 브리핑 · ").append(date).append("\n");
-        if (!content.events().isEmpty()) {
-            text.append("\n■ 오늘의 주요 사건\n");
-            content.events().forEach(event -> text.append("- ").append(event.getSummary())
-                    .append("\n  ").append(articleUrl(event.getId())).append("\n"));
+        if (!content.highlights().isEmpty()) {
+            text.append("\n■ 오늘의 기사\n");
+            content.highlights().forEach(article -> {
+                text.append("- ").append(article.getTitle()).append("\n");
+                if (article.getSummary() != null) text.append("  ").append(article.getSummary()).append("\n");
+                text.append("  ").append(articleUrl(article.getId())).append("\n");
+            });
         }
         if (!content.devArticles().isEmpty()) {
             text.append("\n■ AI·개발\n");

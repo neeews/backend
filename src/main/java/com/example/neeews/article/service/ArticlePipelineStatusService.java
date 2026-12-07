@@ -6,7 +6,6 @@ import com.example.neeews.article.dto.response.PipelineStatusResponse.Status;
 import com.example.neeews.article.dto.response.PipelineStatusResponse.StageStatus;
 import com.example.neeews.article.repository.ArticleRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,16 +28,12 @@ public class ArticlePipelineStatusService {
     private static final long IMPORTANCE_WARN_BACKLOG = 400;
     private static final int IMPORTANCE_JUDGE_WINDOW_DAYS = 7;
 
-    // 요약은 매시간 batch-size만큼만 처리한다. 하루치를 넘겨 밀리면 계속 뒤처진다.
-    private static final long SUMMARY_WARN_BACKLOG = 200;
     private static final int SUMMARY_WARN_HOURS = 3;
     private static final int SUMMARY_DOWN_HOURS = 12;
     private static final int SUMMARY_WINDOW_HOURS = 24;
 
     private final ArticleRepository articleRepository;
-
-    @Value("${app.summary.min-score}")
-    private double summaryMinScore;
+    private final HighlightService highlightService;
 
     @Transactional(readOnly = true)
     public PipelineStatusResponse getStatus() {
@@ -84,11 +79,10 @@ public class ArticlePipelineStatusService {
     }
 
     private StageStatus summaryStage() {
-        LocalDateTime windowFrom = PublishedTime.now().minusHours(SUMMARY_WINDOW_HOURS);
-        long backlog = articleRepository.countSummaryBacklog(
-                windowFrom, summaryMinScore, ArticleSummaryService.MIN_BODY_LENGTH);
-        long todayCount = articleRepository.countSummarizedImportantSince(
-                PublishedTime.startOfToday(), summaryMinScore);
+        // 본문이 짧아 요약할 수 없는 기사까지 세면 할 일이 없는데도 멈춘 것으로 보인다.
+        long backlog = articleRepository.countSummarizable(
+                highlightService.getUnsummarizedIds(), ArticleSummaryService.MIN_BODY_LENGTH);
+        long recentCount = articleRepository.countByAiSummarizedAtAfter(LocalDateTime.now().minusHours(SUMMARY_WINDOW_HOURS));
         LocalDateTime lastSummarized = articleRepository.findLastSummarizedAt();
 
         if (lastSummarized == null) {
@@ -107,12 +101,8 @@ public class ArticlePipelineStatusService {
             return StageStatus.of("summary", Status.WARN,
                     idleHours + "시간째 요약이 없습니다.", lastSummarized, backlog);
         }
-        if (backlog >= SUMMARY_WARN_BACKLOG) {
-            return StageStatus.of("summary", Status.WARN,
-                    "미요약 " + backlog + "건이 밀려 있습니다.", lastSummarized, backlog);
-        }
         return StageStatus.of("summary", Status.UP,
-                "오늘 " + todayCount + "건 요약 · 대기 " + backlog + "건", lastSummarized, backlog);
+                "최근 24시간 " + recentCount + "건 요약 · 대기 " + backlog + "건", lastSummarized, backlog);
     }
 
     // 수집·판정·요약 시각(fetchedAt 등)은 publishedAt과 달리 UTC로 저장돼 UTC 현재 시각과 비교한다.

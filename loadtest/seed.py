@@ -8,7 +8,7 @@
 
 분포는 코드와 커밋 메시지에서 확인한 값에 맞춘 가정이다.
   - 본문 길이: 크롤링 성공 기사 평균 1,018자, RSS 요약만 있는 기사 평균 359자 (RssFetchService 주석)
-  - 요약 후보: ai_importance_score >= 0.93 (app.summary.min-score 기본값)
+  - 요약 후보: ai_importance_score >= 0.93
   - 같은 사건을 여러 매체가 쓴 묶음: 제목이 비슷한 기사를 서로 다른 매체로 생성
 
 사용 예: python loadtest/seed.py --out <디렉터리> [--articles 100000]

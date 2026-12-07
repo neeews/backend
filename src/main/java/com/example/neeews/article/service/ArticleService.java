@@ -6,10 +6,6 @@ import com.example.neeews.article.domain.Importance;
 import com.example.neeews.article.domain.PublishedTime;
 import com.example.neeews.article.dto.response.ArticleDetailResponse;
 import com.example.neeews.article.dto.response.ArticleResponse;
-import com.example.neeews.article.dto.response.DailySummaryResponse;
-import com.example.neeews.article.dto.response.HeadlineSectionResponse;
-import com.example.neeews.article.dto.response.StoryResponse;
-import com.example.neeews.article.dto.response.WeeklyEventResponse;
 import com.example.neeews.article.repository.ArticleRepository;
 import com.example.neeews.articleread.service.ArticleReadService;
 import com.example.neeews.bookmark.service.BookmarkService;
@@ -25,31 +21,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
 public class ArticleService {
-
-    // 분야별로는 꼭 봐야 할 것만 남긴다. 전체 목록은 따로 있다.
-    private static final int HEADLINES_PER_CATEGORY = 3;
-    // AI/개발은 홈에 별도 섹션이 있어 분야별 주요 기사에서는 뺀다.
-    private static final String DEV_CATEGORY = "AI/개발";
-    private static final List<String> CATEGORY_ORDER =
-            List.of("정치", "경제", "사회", "세계", "IT/과학", "AI/개발", "생활/문화", "연예/문화", "스포츠");
 
     // 같은 사건을 여러 매체가 쓰면 muni 점수도 나란히 높게 나와 상위 칸이 한 사건으로 채워진다.
     // 제목 문자 bigram이 짧은 쪽 기준으로 이 비율 이상 겹치면 같은 사건으로 본다.
@@ -70,46 +54,15 @@ public class ArticleService {
     // 사건들은 0.15~0.26에 머물러, 0.50이면 둘을 가르는 경계로 충분하다.
     private static final double SAME_EVENT_SUMMARY_OVERLAP = 0.50;
 
-    // 아래 네 값은 제목·요약·본문 겹침을 더한 값(0~3)에 대한 기준이다. 두 기간의 일주일 치(482건, 570건)로 쟀다.
-    // 제목은 "공직선거법 위반 혐의 기소" 같은 상투어만으로도 0.45를 넘는다("경남지사 딥페이크"/"양양군수" = 합 0.85).
-    // 요약·본문으로 이어진 쌍에는 걸지 않는다. 제목 표현이 제각각인 큰 사건("한준호 학력 논란", 합 0.67~0.90)이 흩어진다.
-    private static final double TITLE_MATCH_MIN_EVIDENCE = 1.00;
-
-    // 세 신호가 모두 기준에 조금씩 못 미쳐도 고르게 높으면 같은 사건이다("한동훈 제명 소송" = 0.35+0.40+0.42).
-    // 1.13 이상은 전부 같은 사건이었고 1.11부터 "수원시 공무원"/"안동시장" 기소처럼 다른 사건이 섞였다.
-    private static final double SAME_EVENT_EVIDENCE = 1.15;
-
-    // 다리 기사 양쪽이 다른 사건이면 평균 0.27~0.61이었고, 연결이 하나뿐인 같은 사건(한동훈 제명 소송)은 0.83이었다.
-    private static final double SAME_STORY_AVERAGE_EVIDENCE = 0.70;
-
-    // 통신사 기사를 다른 매체가 거의 그대로 실은 경우다. 한덕수·남경주를 함께 다룬 두 건이 1.85였고, 1.50까지 낮추면 한 사건(한양대 논술 부정행위)이 쪼개졌다.
-    private static final double COPIED_ARTICLE_EVIDENCE = 1.60;
-
     // 본문 전체를 비교하면 정치 공방 기사끼리 같은 배경 설명을 공유해 다른 사건도 0.43까지 올라간다.
     // 사건을 특정하는 정보는 리드 문단에 모여 있어 앞부분만 본다 (위 수치도 이 길이로 측정했다).
     private static final int BODY_PREFIX_LENGTH = 400;
-    private static final int HEADLINE_CANDIDATE_LIMIT = HEADLINES_PER_CATEGORY * 4;
     private static final Pattern BRACKET_TAG = Pattern.compile("\\[[^\\]]*\\]");
     private static final Pattern NON_ALPHANUMERIC = Pattern.compile("[^0-9A-Za-z가-힣]");
 
     private static final int HOT_TOPIC_WINDOW_HOURS = 48;
     private static final int HOT_FALLBACK_WINDOW_HOURS = 72;
     private static final int HOT_ARTICLE_COUNT = 6;
-    // 오늘의 뉴스는 건수를 정해 두지 않는다. 기준을 넘긴 사건은 그날 몇 건이든 다 내보낸다.
-    // 다만 자정 직후처럼 오늘 치가 거의 없을 땐 화면이 비어 보여, 이 아래면 어제 치까지 이어 붙인다.
-    private static final int TODAY_MIN_COUNT = 5;
-    // 한 매체만 쓴 일은 그날의 사건이라기보다 그 매체가 고른 기사에 가깝다.
-    private static final int MIN_SOURCES_PER_EVENT = 2;
-    // 하루 10분 안에 다 읽고 끝나는 목록이 목적이라, 보도한 매체가 많은 사건 몇 개만 남긴다.
-    private static final int TODAY_MAX_EVENTS = 5;
-    // 달력의 주가 아니라 지금부터 7일을 본다. 달력 주로 자르면 월요일 아침 목록이 거의 비어 있다.
-    private static final int WEEKLY_WINDOW_DAYS = 7;
-    private static final int WEEKLY_MAX_EVENTS = 10;
-    // 하루만 보도된 사건은 타임라인이 한 줄이라 이어지는 이슈로 보지 않는다.
-    private static final int STORY_MIN_DAYS = 2;
-    // 자정을 사이에 둔 몇 분 차이의 보도가 이틀짜리 이슈로 잡히지 않게 한다.
-    private static final long STORY_MIN_SPAN_HOURS = 12;
-    private static final int STORY_MAX_COUNT = 5;
     // 같은 사건을 여러 매체가 쓰면 상위 칸이 한 사건으로 채워져, 넉넉히 뽑은 뒤 사건별로 하나씩 고른다.
     private static final int CATEGORY_TOP_CANDIDATE_LIMIT = 30;
     private static final int POPULAR_WINDOW_DAYS = 7;
@@ -137,9 +90,6 @@ public class ArticleService {
     @Value("${app.base-url}")
     private String baseUrl;
 
-    @Value("${app.summary.min-score}")
-    private double summaryMinScore;
-
     @Transactional(readOnly = true)
     public List<ArticleResponse> getBreakingArticles(String email) {
         return markRead(homeFeedCache.articles(FEED_BREAKING,
@@ -153,237 +103,10 @@ public class ArticleService {
     }
 
     @Transactional(readOnly = true)
-    public List<HeadlineSectionResponse> getHeadlines(String email) {
-        List<HeadlineSectionResponse> sections = homeFeedCache.headlines(this::loadHeadlines);
-        if (email == null) return sections;
-
-        List<Long> ids = sections.stream().flatMap(s -> s.getArticles().stream()).map(ArticleResponse::getId).toList();
-        Set<Long> readIds = articleReadService.getReadArticleIds(email, ids);
-        return sections.stream()
-                .map(s -> s.withArticles(s.getArticles().stream().map(a -> a.withRead(readIds.contains(a.getId()))).toList()))
-                .toList();
-    }
-
-    private List<HeadlineSectionResponse> loadHeadlines() {
-        LocalDateTime from = PublishedTime.startOfToday();
-        Pageable limit = PageRequest.of(0, HEADLINE_CANDIDATE_LIMIT);
-
-        List<String> categories = new ArrayList<>(articleRepository.findHeadlineCategories(from));
-        categories.remove(DEV_CATEGORY);
-        categories.sort(Comparator.comparingInt(ArticleService::categoryOrder));
-
-        List<HeadlineSectionResponse> sections = new ArrayList<>();
-        for (String category : categories) {
-            List<Article> articles = distinctEvents(
-                    articleRepository.findHeadlines(category, from, limit), HEADLINES_PER_CATEGORY);
-            if (articles.isEmpty()) continue;
-            sections.add(HeadlineSectionResponse.of(category, toResponses(articles, null)));
-        }
-        return List.copyOf(sections);
-    }
-
-    private static int categoryOrder(String category) {
-        int index = CATEGORY_ORDER.indexOf(category);
-        return index < 0 ? CATEGORY_ORDER.size() : index;
-    }
-
-    @Transactional(readOnly = true)
-    public List<DailySummaryResponse> getDailySummaries() {
-        return homeFeedCache.dailySummaries(this::loadDailySummaries);
-    }
-
-    private List<DailySummaryResponse> loadDailySummaries() {
-        LocalDateTime todayFrom = PublishedTime.startOfToday();
-
-        List<DailySummaryResponse> events = pickEventsSince(todayFrom);
-        if (events.size() < TODAY_MIN_COUNT) {
-            events = pickEventsSince(todayFrom.minusDays(1));
-        }
-        return events;
-    }
-
-    // 중요도 점수만으로는 "오늘 있었던 일"을 가릴 수 없다. muni는 뉴스 가치가 있는지를 볼 뿐이라
-    // 단발 사건사고도 높게 나온다. 여러 매체가 같은 일을 동시에 다뤘다는 사실이 그보다 나은 신호라,
-    // 같은 사건을 버리지 않고 묶어 보도한 매체 수를 센다. 조용한 날은 자연히 적게 나온다.
-    private List<DailySummaryResponse> pickEventsSince(LocalDateTime from) {
-        return clusterByEvent(articleRepository.findSummarizedImportantSince(from, summaryMinScore)).stream()
-                .filter(cluster -> sourceCount(cluster) >= MIN_SOURCES_PER_EVENT)
-                .sorted(Comparator.comparingLong(ArticleService::sourceCount).reversed())
-                .limit(TODAY_MAX_EVENTS)
-                .map(cluster -> DailySummaryResponse.of(cluster, sourceCount(cluster)))
-                .toList();
-    }
-
-    // 트랜잭션을 걸지 않는다. 일주일 치를 묶는 동안 DB 커넥션을 쥐지 않도록, 조회는 리포지토리 메서드의 트랜잭션으로 끝낸다.
-    public List<WeeklyEventResponse> getWeeklyEvents(String email) {
-        List<WeeklyEventResponse> events = homeFeedCache.weeklyEvents(this::loadWeeklyEvents);
-        if (email == null) return events;
-
-        Set<Long> readIds = articleReadService.getReadArticleIds(
-                email, events.stream().flatMap(e -> e.getArticleIds().stream()).toList());
-        return events.stream()
-                .map(e -> e.withRead(e.getArticleIds().stream().anyMatch(readIds::contains)))
-                .toList();
-    }
-
-    // 며칠에 걸쳐 이어진 사건은 날마다의 보도가 한 묶음으로 모인다. 보도한 매체가 많은 순, 같으면 기사가 많은 순이다.
-    private List<WeeklyEventResponse> loadWeeklyEvents() {
-        List<Article> candidates = articleRepository.findSummarizedImportantSince(
-                PublishedTime.now().minusDays(WEEKLY_WINDOW_DAYS), summaryMinScore);
-        Comparator<List<Article>> byCoverage = Comparator.comparingLong(ArticleService::sourceCount);
-        return clusterByEvent(candidates).stream()
-                .filter(cluster -> sourceCount(cluster) >= MIN_SOURCES_PER_EVENT)
-                .sorted(byCoverage.thenComparingInt(List::size).reversed())
-                .limit(WEEKLY_MAX_EVENTS)
-                .map(cluster -> WeeklyEventResponse.of(cluster, sourceCount(cluster)))
-                .toList();
-    }
-
-    // 이번 주 꼭 알아야 할 일과 같은 일주일 치 묶음에서, 이틀 이상 이어진 사건만 최근에 움직인 순으로 고른다.
-    public List<StoryResponse> getStories() {
-        return homeFeedCache.stories(this::loadStories);
-    }
-
-    private List<StoryResponse> loadStories() {
-        List<Article> candidates = articleRepository.findSummarizedImportantSince(
-                PublishedTime.now().minusDays(WEEKLY_WINDOW_DAYS), summaryMinScore);
-        Comparator<List<Article>> byLastPublished = Comparator.comparing(ArticleService::lastPublishedAt);
-        return clusterByEvent(candidates).stream()
-                .filter(cluster -> sourceCount(cluster) >= MIN_SOURCES_PER_EVENT)
-                .filter(cluster -> publishedDays(cluster) >= STORY_MIN_DAYS)
-                .filter(cluster -> Duration.between(firstPublishedAt(cluster), lastPublishedAt(cluster)).toHours() >= STORY_MIN_SPAN_HOURS)
-                .sorted(byLastPublished.reversed())
-                .limit(STORY_MAX_COUNT)
-                .map(cluster -> StoryResponse.of(cluster, sourceCount(cluster)))
-                .toList();
-    }
-
-    private static long publishedDays(List<Article> cluster) {
-        return cluster.stream().map(a -> a.getPublishedAt().toLocalDate()).distinct().count();
-    }
-
-    private static LocalDateTime firstPublishedAt(List<Article> cluster) {
-        return cluster.stream().map(Article::getPublishedAt).min(Comparator.naturalOrder()).orElseThrow();
-    }
-
-    private static LocalDateTime lastPublishedAt(List<Article> cluster) {
-        return cluster.stream().map(Article::getPublishedAt).max(Comparator.naturalOrder()).orElseThrow();
-    }
-
-    @Transactional(readOnly = true)
     public List<ArticleResponse> getTopArticlesSince(String category, LocalDateTime since, int limit) {
         List<Article> candidates = articleRepository.findByCategoryAndPublishedAtAfterOrderByAiImportanceScoreDescPublishedAtDesc(
                 category, since, PageRequest.of(0, CATEGORY_TOP_CANDIDATE_LIMIT));
         return toResponses(distinctEvents(candidates, limit), null);
-    }
-
-    // 점수 높은 순으로 들어오므로 각 묶음의 첫 기사가 그 사건의 대표가 된다.
-    // 비그램은 기사마다 한 번만 만든다. 쌍마다 새로 만들면 일주일 치(수백 건)에서 비교 비용이 제곱으로 불어난다.
-    // 먼저 겹친 묶음 하나에만 넣으면 같은 사건이 들어온 순서에 따라 여러 묶음으로 갈라져서, 이어진 기사를 모두 한 묶음으로 본다.
-    static List<List<Article>> clusterByEvent(List<Article> candidates) {
-        EventGraph graph = EventGraph.of(candidates);
-        List<Integer> all = IntStream.range(0, candidates.size()).boxed().toList();
-        List<List<Article>> events = new ArrayList<>();
-        graph.connectedParts(all).forEach(part -> splitAtBridge(graph, part, events));
-        return events;
-    }
-
-    // 두 사건을 한 기사로 묶은 보도("한덕수 1심 선고…남경주 참여재판도 결론")는 요약이 양쪽 사건과 모두 겹쳐
-    // 서로 다른 사건을 한 묶음으로 잇는다. 기사 하나를 빼면 각자 여러 매체가 보도한 덩어리로 갈라지고,
-    // 그 덩어리끼리 닮지도 않았으면 거기서 나눈다.
-    private static void splitAtBridge(EventGraph graph, List<Integer> cluster, List<List<Article>> events) {
-        // 같은 다리 기사를 여러 매체가 실으면 하나만 빼서는 갈라지지 않아 복사본까지 함께 뺀다.
-        // 처음부터 함께 빼면 작은 사건은 기사가 통째로 빠져 나눌 덩어리가 남지 않으므로, 하나씩 빼 본 뒤에만 한다.
-        Stream<List<Integer>> bridges = Stream.concat(
-                cluster.stream().map(List::of),
-                cluster.stream().map(i -> graph.withCopies(i, cluster)).filter(copies -> copies.size() > 1));
-        List<List<Integer>> parts = bridges
-                .map(bridge -> partsWithout(graph, cluster, bridge))
-                .filter(split -> split.size() > 1)
-                .findFirst()
-                .orElse(List.of());
-        if (parts.isEmpty()) {
-            events.add(graph.articlesAt(cluster));
-            return;
-        }
-        parts.forEach(part -> splitAtBridge(graph, part, events));
-    }
-
-    private static List<List<Integer>> partsWithout(EventGraph graph, List<Integer> cluster, List<Integer> bridge) {
-        List<Integer> leftovers = new ArrayList<>(bridge);
-        List<List<Integer>> parts = new ArrayList<>();
-        for (List<Integer> part : graph.connectedParts(cluster.stream().filter(i -> !bridge.contains(i)).toList())) {
-            if (sourceCount(graph.articlesAt(part)) < MIN_SOURCES_PER_EVENT) {
-                leftovers.addAll(part);
-                continue;
-            }
-            parts.stream()
-                    .filter(other -> graph.averageEvidenceBetween(other, part) >= SAME_STORY_AVERAGE_EVIDENCE)
-                    .findFirst()
-                    .ifPresentOrElse(other -> other.addAll(part), () -> parts.add(part));
-        }
-        if (parts.size() < 2) return List.of();
-        // 한 매체만 남는 자투리를 따로 떼면 매체 수 조건에 걸려 사라지므로, 다리 기사와 함께
-        // 점수가 가장 높은 기사가 든 사건(맨 앞 덩어리)에 붙인다.
-        parts.get(0).addAll(leftovers);
-        parts.forEach(part -> part.sort(Comparator.naturalOrder()));
-        return parts;
-    }
-
-    private record EventGraph(List<Article> articles, double[][] evidence, boolean[][] linked) {
-
-        static EventGraph of(List<Article> articles) {
-            List<EventFeatures> features = articles.stream().map(EventFeatures::of).toList();
-            int size = features.size();
-            double[][] evidence = new double[size][size];
-            boolean[][] linked = new boolean[size][size];
-            for (int i = 0; i < size; i++) {
-                for (int j = i + 1; j < size; j++) {
-                    EventOverlap overlap = features.get(i).overlapWith(features.get(j));
-                    evidence[i][j] = evidence[j][i] = overlap.evidence();
-                    linked[i][j] = linked[j][i] = overlap.isSameStory();
-                }
-            }
-            return new EventGraph(articles, evidence, linked);
-        }
-
-        List<List<Integer>> connectedParts(List<Integer> indexes) {
-            Set<Integer> unvisited = new LinkedHashSet<>(indexes);
-            List<List<Integer>> parts = new ArrayList<>();
-            for (Integer start : indexes) {
-                if (!unvisited.remove(start)) continue;
-                List<Integer> part = new ArrayList<>(List.of(start));
-                for (int k = 0; k < part.size(); k++) {
-                    boolean[] neighbors = linked[part.get(k)];
-                    List<Integer> found = unvisited.stream().filter(i -> neighbors[i]).toList();
-                    found.forEach(unvisited::remove);
-                    part.addAll(found);
-                }
-                part.sort(Comparator.naturalOrder());
-                parts.add(part);
-            }
-            return parts;
-        }
-
-        List<Integer> withCopies(int index, List<Integer> cluster) {
-            return cluster.stream().filter(i -> i == index || evidence[i][index] >= COPIED_ARTICLE_EVIDENCE).toList();
-        }
-
-        double averageEvidenceBetween(List<Integer> a, List<Integer> b) {
-            return a.stream()
-                    .flatMapToDouble(i -> b.stream().mapToDouble(j -> evidence[i][j]))
-                    .average()
-                    .orElse(0);
-        }
-
-        List<Article> articlesAt(List<Integer> indexes) {
-            return indexes.stream().map(articles::get).toList();
-        }
-    }
-
-    // 한 매체가 같은 사건을 여러 번 써도 한 곳으로 센다. 매체 수가 곧 중요도 신호이기 때문이다.
-    private static long sourceCount(List<Article> cluster) {
-        return cluster.stream().map(a -> a.getSource().getDisplayName()).distinct().count();
     }
 
     @Transactional(readOnly = true)
@@ -429,47 +152,9 @@ public class ArticleService {
     }
 
     private static boolean isSameEvent(Article a, Article b) {
-        return EventFeatures.of(a).isSameEvent(EventFeatures.of(b));
-    }
-
-    private record EventFeatures(Article article, Set<String> title, Set<String> summary, Set<String> body) {
-
-        static EventFeatures of(Article article) {
-            return new EventFeatures(article, charBigrams(article.getTitle()), summaryBigrams(article), bodyBigrams(article));
-        }
-
-        boolean isSameEvent(EventFeatures other) {
-            return overlapWith(other).isSameEvent();
-        }
-
-        EventOverlap overlapWith(EventFeatures other) {
-            return new EventOverlap(
-                    overlapRatio(title, other.title),
-                    overlapRatio(summary, other.summary),
-                    overlapRatio(body, other.body));
-        }
-    }
-
-    private record EventOverlap(double title, double summary, double body) {
-
-        double evidence() {
-            return title + summary + body;
-        }
-
-        boolean isSameEvent() {
-            return title >= SAME_EVENT_TITLE_OVERLAP || matchesContent();
-        }
-
-        // 요약과 본문이 모두 있는 기사를 묶을 때만 쓴다. 헤드라인처럼 요약이 없으면 합이 낮게 나와 기준이 맞지 않는다.
-        boolean isSameStory() {
-            return matchesContent()
-                    || evidence() >= SAME_EVENT_EVIDENCE
-                    || (title >= SAME_EVENT_TITLE_OVERLAP && evidence() >= TITLE_MATCH_MIN_EVIDENCE);
-        }
-
-        private boolean matchesContent() {
-            return summary >= SAME_EVENT_SUMMARY_OVERLAP || body >= SAME_EVENT_BODY_OVERLAP;
-        }
+        return overlapRatio(charBigrams(a.getTitle()), charBigrams(b.getTitle())) >= SAME_EVENT_TITLE_OVERLAP
+                || overlapRatio(summaryBigrams(a), summaryBigrams(b)) >= SAME_EVENT_SUMMARY_OVERLAP
+                || overlapRatio(bodyBigrams(a), bodyBigrams(b)) >= SAME_EVENT_BODY_OVERLAP;
     }
 
     // 요약이 아직 안 달린 기사는 빈 집합이 되어 이 조건으로는 걸리지 않는다 (헤드라인이 그렇다).

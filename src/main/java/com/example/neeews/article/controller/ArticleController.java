@@ -2,11 +2,10 @@ package com.example.neeews.article.controller;
 
 import com.example.neeews.article.dto.response.ArticleDetailResponse;
 import com.example.neeews.article.dto.response.ArticleResponse;
-import com.example.neeews.article.dto.response.DailySummaryResponse;
 import com.example.neeews.article.dto.response.HeadlineSectionResponse;
-import com.example.neeews.article.dto.response.StoryResponse;
-import com.example.neeews.article.dto.response.WeeklyEventResponse;
+import com.example.neeews.article.dto.response.HighlightResponse;
 import com.example.neeews.article.service.ArticleService;
+import com.example.neeews.article.service.HighlightService;
 import com.example.neeews.security.AuthUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +23,7 @@ import java.util.Map;
 public class ArticleController {
 
     private final ArticleService articleService;
+    private final HighlightService highlightService;
 
     @GetMapping
     public ResponseEntity<Map<String, Object>> getArticles(
@@ -63,23 +63,19 @@ public class ArticleController {
     public ResponseEntity<Map<String, List<HeadlineSectionResponse>>> getHeadlines(
             Authentication authentication) {
         String email = AuthUtils.resolveEmail(authentication);
-        return ResponseEntity.ok(Map.of("sections", articleService.getHeadlines(email)));
+        return ResponseEntity.ok(Map.of("sections", highlightService.getHeadlines(email)));
     }
 
     @GetMapping("/today")
-    public ResponseEntity<Map<String, List<DailySummaryResponse>>> getDailySummaries() {
-        return ResponseEntity.ok(Map.of("articles", articleService.getDailySummaries()));
-    }
-
-    @GetMapping("/weekly")
-    public ResponseEntity<Map<String, List<WeeklyEventResponse>>> getWeeklyEvents(Authentication authentication) {
+    public ResponseEntity<Map<String, List<HighlightResponse>>> getToday(Authentication authentication) {
         String email = AuthUtils.resolveEmail(authentication);
-        return ResponseEntity.ok(Map.of("events", articleService.getWeeklyEvents(email)));
+        return ResponseEntity.ok(Map.of("articles", highlightService.getToday(email)));
     }
 
-    @GetMapping("/stories")
-    public ResponseEntity<Map<String, List<StoryResponse>>> getStories() {
-        return ResponseEntity.ok(Map.of("stories", articleService.getStories()));
+    @GetMapping("/recent")
+    public ResponseEntity<Map<String, List<HighlightResponse>>> getRecent(Authentication authentication) {
+        String email = AuthUtils.resolveEmail(authentication);
+        return ResponseEntity.ok(Map.of("articles", highlightService.getRecent(email)));
     }
 
     @GetMapping("/{id}")

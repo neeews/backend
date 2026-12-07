@@ -2,16 +2,13 @@ package com.example.neeews.article.service;
 
 import com.example.neeews.article.domain.Article;
 import com.example.neeews.article.domain.HtmlText;
-import com.example.neeews.article.domain.PublishedTime;
 import com.example.neeews.article.repository.ArticleRepository;
 import com.example.neeews.rss.service.RssFetchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 @Slf4j
@@ -27,14 +24,12 @@ public class ArticleSummaryService {
             """;
 
     // 요약할 만한 최소 분량. RSS description만 있는 기사는 평균 79자라 이 아래는 요약해도 원문보다 길어진다.
-    // 헬스체크가 "밀린 건수"를 셀 때 같은 기준을 써야 해서 공개한다.
-    public static final int MIN_BODY_LENGTH = 300;
-    // 오늘의 뉴스가 자정 직후 비지 않도록 어제 기사까지 요약해 둔다 (getDailySummaries의 어제 보충과 같은 창).
-    private static final int CANDIDATE_WINDOW_HOURS = 24;
+    static final int MIN_BODY_LENGTH = 300;
 
     private final ArticleRepository articleRepository;
     private final RssFetchService rssFetchService;
     private final OllamaClient ollamaClient;
+    private final HighlightService highlightService;
 
     @Value("${app.summary.batch-size}")
     private int batchSize;
@@ -42,11 +37,12 @@ public class ArticleSummaryService {
     @Value("${app.summary.max-input-length}")
     private int maxInputLength;
 
-    @Value("${app.summary.min-score}")
-    private double minScore;
-
     public void summarizeBatch() {
-        List<Article> candidates = pickCandidates();
+        highlightService.refresh();
+        List<Article> candidates = highlightService.getUnsummarizedIds().stream()
+                .limit(batchSize)
+                .flatMap(id -> articleRepository.findById(id).stream())
+                .toList();
         if (candidates.isEmpty()) {
             log.info("[요약] 대상 기사 없음");
             return;
@@ -66,16 +62,8 @@ public class ArticleSummaryService {
             applySummary(article.getId(), body, summary);
             done++;
         }
+        if (done > 0) highlightService.refresh();
         log.info("[요약] {}건 중 {}건 완료", candidates.size(), done);
-    }
-
-    // 오늘의 뉴스에 올라갈 기사만 요약한다. 카테고리 골고루 대신 중요도 점수 높은 순으로 뽑는 이유는,
-    // 화면이 "오늘 있었던 중요한 일"만 담는 곳이라 카테고리가 비어도 상관없기 때문이다.
-    // 노출 쿼리와 같은 min-score를 써야, 요약해 놓고 목록에 안 뜨는 기사가 생기지 않는다.
-    private List<Article> pickCandidates() {
-        LocalDateTime since = PublishedTime.now().minusHours(CANDIDATE_WINDOW_HOURS);
-        return articleRepository.findUnsummarizedImportant(
-                since, minScore, MIN_BODY_LENGTH, PageRequest.of(0, batchSize));
     }
 
     private String resolveBody(Article article) {

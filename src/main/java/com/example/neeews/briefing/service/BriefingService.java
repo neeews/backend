@@ -2,6 +2,7 @@ package com.example.neeews.briefing.service;
 
 import com.example.neeews.article.domain.PublishedTime;
 import com.example.neeews.article.service.ArticleService;
+import com.example.neeews.article.service.HighlightService;
 import com.example.neeews.devstack.service.StackUpdateService;
 import com.example.neeews.huggingface.service.ModelReleaseService;
 import com.example.neeews.user.service.UserService;
@@ -23,6 +24,7 @@ public class BriefingService {
     private static final int LOOKBACK_HOURS = 24;
 
     private final ArticleService articleService;
+    private final HighlightService highlightService;
     private final ModelReleaseService modelReleaseService;
     private final StackUpdateService stackUpdateService;
     private final UserService userService;
@@ -33,7 +35,7 @@ public class BriefingService {
         LocalDateTime since = PublishedTime.now().minusHours(LOOKBACK_HOURS);
         return new BriefingContent(
                 PublishedTime.today(),
-                articleService.getDailySummaries(),
+                highlightService.getToday(null),
                 articleService.getTopArticlesSince(DEV_CATEGORY, since, DEV_ARTICLE_LIMIT),
                 modelReleaseService.getNewlyVisibleSince(since),
                 stackUpdateService.getUpdatesSince(since));

@@ -2,7 +2,7 @@ package com.example.neeews.article.service;
 
 import com.example.neeews.article.domain.Article;
 import com.example.neeews.article.domain.HtmlText;
-import com.example.neeews.article.dto.response.DailySummaryResponse;
+import com.example.neeews.article.dto.response.HighlightResponse;
 import com.example.neeews.article.repository.ArticleRepository;
 import com.example.neeews.knowledge.service.KnowledgeCardService;
 import lombok.RequiredArgsConstructor;
@@ -12,8 +12,8 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 
-// 오늘의 사건마다 "왜 중요한가"와 "배경 상식"을 붙이고, 설명에 나온 용어를 상식 카드로 모은다.
-// 오늘의 사건은 많아야 몇 건이라, 요약처럼 모든 중요 기사가 아니라 사건 대표 기사에만 만든다.
+// 오늘의 기사마다 "왜 중요한가"와 "배경 상식"을 붙이고, 설명에 나온 용어를 상식 카드로 모은다.
+// 한 건에 요약보다 두세 배 오래 걸려, 첫 화면에 나오는 오늘의 기사에만 만든다.
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -34,15 +34,15 @@ public class EventExplanationService {
     private static final int MAX_OUTPUT_TOKENS = 600;
     private static final int MAX_BODY_LENGTH = 800;
 
-    private final ArticleService articleService;
+    private final HighlightService highlightService;
     private final ArticleRepository articleRepository;
     private final OllamaClient ollamaClient;
     private final KnowledgeCardService knowledgeCardService;
 
     public void explainTodayEvents() {
-        List<Long> targets = articleService.getDailySummaries().stream()
+        List<Long> targets = highlightService.getToday(null).stream()
                 .filter(event -> event.getWhyImportant() == null)
-                .map(DailySummaryResponse::getId)
+                .map(HighlightResponse::getId)
                 .toList();
         if (targets.isEmpty()) {
             log.info("[사건 설명] 대상 사건 없음");
@@ -68,6 +68,7 @@ public class EventExplanationService {
                 if (knowledgeCardService.saveIfNew(term.name(), term.description(), articleId)) cards++;
             }
         }
+        if (done > 0) highlightService.refresh();
         log.info("[사건 설명] {}건 중 {}건 완료, 새 상식 카드 {}개", targets.size(), done, cards);
     }
 

@@ -1,10 +1,8 @@
 package com.example.neeews.article.service;
 
 import com.example.neeews.article.dto.response.ArticleResponse;
-import com.example.neeews.article.dto.response.DailySummaryResponse;
 import com.example.neeews.article.dto.response.HeadlineSectionResponse;
-import com.example.neeews.article.dto.response.StoryResponse;
-import com.example.neeews.article.dto.response.WeeklyEventResponse;
+import com.example.neeews.article.dto.response.HighlightResponse;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.stereotype.Component;
@@ -21,36 +19,39 @@ public class HomeFeedCache {
 
     // RSS 수집 주기(10분)보다 훨씬 짧아 새 기사 반영이 체감되지 않는다.
     private static final Duration FEED_TTL = Duration.ofSeconds(60);
-    // 요약 배치가 매시간 도는 목록이고 계산이 가장 무거워 더 길게 둔다.
-    private static final Duration DAILY_SUMMARY_TTL = Duration.ofMinutes(5);
-    // 일주일 치를 묶어 계산이 가장 무겁고, 한 주 단위 목록이라 몇 분 늦게 바뀌어도 상관없다.
-    private static final Duration WEEKLY_EVENTS_TTL = Duration.ofMinutes(30);
+    // 하루 치 순위를 새로 계산하는 값이라 일반 목록보다 길게 둔다.
+    private static final Duration TODAY_TTL = Duration.ofMinutes(5);
+    // 요약 배치가 매시간 새로 채운다. 그보다 길게 둬야 배치 사이에 만료돼 방문자가 계산을 기다리는 일이 없다.
+    private static final Duration RECENT_TTL = Duration.ofHours(2);
+    private static final String TODAY_KEY = "today";
+    private static final String RECENT_KEY = "recent";
     private static final int MAX_ENTRIES = 16;
 
     private final Cache<String, List<ArticleResponse>> articleLists = newCache(FEED_TTL);
-    private final Cache<String, List<HeadlineSectionResponse>> headlines = newCache(FEED_TTL);
-    private final Cache<String, List<DailySummaryResponse>> dailySummaries = newCache(DAILY_SUMMARY_TTL);
-    private final Cache<String, List<WeeklyEventResponse>> weeklyEvents = newCache(WEEKLY_EVENTS_TTL);
-    private final Cache<String, List<StoryResponse>> stories = newCache(WEEKLY_EVENTS_TTL);
+    private final Cache<String, TodayFeed> today = newCache(TODAY_TTL);
+    private final Cache<String, List<HighlightResponse>> recent = newCache(RECENT_TTL);
+
+    // 주제별 주요 기사는 오늘의 기사와 겹치지 않게 골라서, 따로 만료되면 같은 일이 양쪽에 보인다.
+    public record TodayFeed(List<HighlightResponse> highlights, List<HeadlineSectionResponse> headlines) {}
 
     public List<ArticleResponse> articles(String key, Supplier<List<ArticleResponse>> loader) {
         return articleLists.get(key, k -> loader.get());
     }
 
-    public List<HeadlineSectionResponse> headlines(Supplier<List<HeadlineSectionResponse>> loader) {
-        return headlines.get("headlines", k -> loader.get());
+    public TodayFeed today(Supplier<TodayFeed> loader) {
+        return today.get(TODAY_KEY, k -> loader.get());
     }
 
-    public List<DailySummaryResponse> dailySummaries(Supplier<List<DailySummaryResponse>> loader) {
-        return dailySummaries.get("today", k -> loader.get());
+    public void putToday(TodayFeed feed) {
+        today.put(TODAY_KEY, feed);
     }
 
-    public List<WeeklyEventResponse> weeklyEvents(Supplier<List<WeeklyEventResponse>> loader) {
-        return weeklyEvents.get("week", k -> loader.get());
+    public List<HighlightResponse> recent(Supplier<List<HighlightResponse>> loader) {
+        return recent.get(RECENT_KEY, k -> loader.get());
     }
 
-    public List<StoryResponse> stories(Supplier<List<StoryResponse>> loader) {
-        return stories.get("stories", k -> loader.get());
+    public void putRecent(List<HighlightResponse> highlights) {
+        recent.put(RECENT_KEY, highlights);
     }
 
     private static <T> Cache<String, T> newCache(Duration ttl) {
