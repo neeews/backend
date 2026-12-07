@@ -31,11 +31,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -66,6 +69,21 @@ public class ArticleService {
     // "윤석열 위증 2심" 두 건이 제목 0.44/요약 0.57이었다. 반대로 김승원 청문회를 둘러싼 서로 다른
     // 사건들은 0.15~0.26에 머물러, 0.50이면 둘을 가르는 경계로 충분하다.
     private static final double SAME_EVENT_SUMMARY_OVERLAP = 0.50;
+
+    // 아래 네 값은 제목·요약·본문 겹침을 더한 값(0~3)에 대한 기준이다. 두 기간의 일주일 치(482건, 570건)로 쟀다.
+    // 제목은 "공직선거법 위반 혐의 기소" 같은 상투어만으로도 0.45를 넘는다("경남지사 딥페이크"/"양양군수" = 합 0.85).
+    // 요약·본문으로 이어진 쌍에는 걸지 않는다. 제목 표현이 제각각인 큰 사건("한준호 학력 논란", 합 0.67~0.90)이 흩어진다.
+    private static final double TITLE_MATCH_MIN_EVIDENCE = 1.00;
+
+    // 세 신호가 모두 기준에 조금씩 못 미쳐도 고르게 높으면 같은 사건이다("한동훈 제명 소송" = 0.35+0.40+0.42).
+    // 1.13 이상은 전부 같은 사건이었고 1.11부터 "수원시 공무원"/"안동시장" 기소처럼 다른 사건이 섞였다.
+    private static final double SAME_EVENT_EVIDENCE = 1.15;
+
+    // 다리 기사 양쪽이 다른 사건이면 평균 0.27~0.61이었고, 연결이 하나뿐인 같은 사건(한동훈 제명 소송)은 0.83이었다.
+    private static final double SAME_STORY_AVERAGE_EVIDENCE = 0.70;
+
+    // 통신사 기사를 다른 매체가 거의 그대로 실은 경우다. 한덕수·남경주를 함께 다룬 두 건이 1.85였고, 1.50까지 낮추면 한 사건(한양대 논술 부정행위)이 쪼개졌다.
+    private static final double COPIED_ARTICLE_EVIDENCE = 1.60;
 
     // 본문 전체를 비교하면 정치 공방 기사끼리 같은 배경 설명을 공유해 다른 사건도 0.43까지 올라간다.
     // 사건을 특정하는 정보는 리드 문단에 모여 있어 앞부분만 본다 (위 수치도 이 길이로 측정했다).
@@ -261,78 +279,106 @@ public class ArticleService {
 
     // 점수 높은 순으로 들어오므로 각 묶음의 첫 기사가 그 사건의 대표가 된다.
     // 비그램은 기사마다 한 번만 만든다. 쌍마다 새로 만들면 일주일 치(수백 건)에서 비교 비용이 제곱으로 불어난다.
+    // 먼저 겹친 묶음 하나에만 넣으면 같은 사건이 들어온 순서에 따라 여러 묶음으로 갈라져서, 이어진 기사를 모두 한 묶음으로 본다.
     static List<List<Article>> clusterByEvent(List<Article> candidates) {
-        List<List<EventFeatures>> clusters = new ArrayList<>();
-        for (Article candidate : candidates) {
-            EventFeatures features = EventFeatures.of(candidate);
-            clusters.stream()
-                    .filter(cluster -> cluster.stream().anyMatch(features::isSameEvent))
-                    .findFirst()
-                    .ifPresentOrElse(
-                            cluster -> cluster.add(features),
-                            () -> clusters.add(new ArrayList<>(List.of(features))));
-        }
+        EventGraph graph = EventGraph.of(candidates);
+        List<Integer> all = IntStream.range(0, candidates.size()).boxed().toList();
         List<List<Article>> events = new ArrayList<>();
-        clusters.forEach(cluster -> splitAtBridge(cluster, events));
+        graph.connectedParts(all).forEach(part -> splitAtBridge(graph, part, events));
         return events;
     }
 
     // 두 사건을 한 기사로 묶은 보도("한덕수 1심 선고…남경주 참여재판도 결론")는 요약이 양쪽 사건과 모두 겹쳐
-    // 서로 다른 사건을 한 묶음으로 잇는다. 기사 하나를 빼면 각자 여러 매체가 보도한 덩어리로 갈라지면 거기서 나눈다.
-    // 문턱값을 올리는 방법은 일주일 치 483건에서 정상 묶음을 20개씩 쪼갰고, 이 방법은 그 한 묶음만 갈랐다.
-    private static void splitAtBridge(List<EventFeatures> cluster, List<List<Article>> events) {
-        int size = cluster.size();
-        boolean[][] linked = new boolean[size][size];
-        for (int i = 0; i < size; i++) {
-            for (int j = i + 1; j < size; j++) {
-                linked[i][j] = linked[j][i] = cluster.get(i).isSameEvent(cluster.get(j));
-            }
-        }
-        for (int bridge = 0; bridge < size; bridge++) {
-            List<List<Integer>> eventParts = new ArrayList<>();
-            List<Integer> leftovers = new ArrayList<>(List.of(bridge));
-            for (List<Integer> part : connectedWithout(linked, bridge)) {
-                if (sourceCount(articlesAt(cluster, part)) >= MIN_SOURCES_PER_EVENT) eventParts.add(part);
-                else leftovers.addAll(part);
-            }
-            if (eventParts.size() < 2) continue;
-            // 한 매체만 남는 자투리를 따로 떼면 매체 수 조건에 걸려 사라지므로, 다리 기사와 함께
-            // 점수가 가장 높은 기사가 든 사건(맨 앞 덩어리)에 붙인다.
-            eventParts.get(0).addAll(leftovers);
-            for (List<Integer> part : eventParts) {
-                part.sort(Comparator.naturalOrder());
-                splitAtBridge(part.stream().map(cluster::get).collect(Collectors.toCollection(ArrayList::new)), events);
-            }
+    // 서로 다른 사건을 한 묶음으로 잇는다. 기사 하나를 빼면 각자 여러 매체가 보도한 덩어리로 갈라지고,
+    // 그 덩어리끼리 닮지도 않았으면 거기서 나눈다.
+    private static void splitAtBridge(EventGraph graph, List<Integer> cluster, List<List<Article>> events) {
+        // 같은 다리 기사를 여러 매체가 실으면 하나만 빼서는 갈라지지 않아 복사본까지 함께 뺀다.
+        // 처음부터 함께 빼면 작은 사건은 기사가 통째로 빠져 나눌 덩어리가 남지 않으므로, 하나씩 빼 본 뒤에만 한다.
+        Stream<List<Integer>> bridges = Stream.concat(
+                cluster.stream().map(List::of),
+                cluster.stream().map(i -> graph.withCopies(i, cluster)).filter(copies -> copies.size() > 1));
+        List<List<Integer>> parts = bridges
+                .map(bridge -> partsWithout(graph, cluster, bridge))
+                .filter(split -> split.size() > 1)
+                .findFirst()
+                .orElse(List.of());
+        if (parts.isEmpty()) {
+            events.add(graph.articlesAt(cluster));
             return;
         }
-        events.add(cluster.stream().map(EventFeatures::article).toList());
+        parts.forEach(part -> splitAtBridge(graph, part, events));
     }
 
-    private static List<List<Integer>> connectedWithout(boolean[][] linked, int excluded) {
-        int size = linked.length;
-        boolean[] visited = new boolean[size];
-        visited[excluded] = true;
+    private static List<List<Integer>> partsWithout(EventGraph graph, List<Integer> cluster, List<Integer> bridge) {
+        List<Integer> leftovers = new ArrayList<>(bridge);
         List<List<Integer>> parts = new ArrayList<>();
-        for (int start = 0; start < size; start++) {
-            if (visited[start]) continue;
-            List<Integer> part = new ArrayList<>(List.of(start));
-            visited[start] = true;
-            for (int k = 0; k < part.size(); k++) {
-                int current = part.get(k);
-                for (int next = 0; next < size; next++) {
-                    if (!visited[next] && linked[current][next]) {
-                        visited[next] = true;
-                        part.add(next);
-                    }
-                }
+        for (List<Integer> part : graph.connectedParts(cluster.stream().filter(i -> !bridge.contains(i)).toList())) {
+            if (sourceCount(graph.articlesAt(part)) < MIN_SOURCES_PER_EVENT) {
+                leftovers.addAll(part);
+                continue;
             }
-            parts.add(part);
+            parts.stream()
+                    .filter(other -> graph.averageEvidenceBetween(other, part) >= SAME_STORY_AVERAGE_EVIDENCE)
+                    .findFirst()
+                    .ifPresentOrElse(other -> other.addAll(part), () -> parts.add(part));
         }
+        if (parts.size() < 2) return List.of();
+        // 한 매체만 남는 자투리를 따로 떼면 매체 수 조건에 걸려 사라지므로, 다리 기사와 함께
+        // 점수가 가장 높은 기사가 든 사건(맨 앞 덩어리)에 붙인다.
+        parts.get(0).addAll(leftovers);
+        parts.forEach(part -> part.sort(Comparator.naturalOrder()));
         return parts;
     }
 
-    private static List<Article> articlesAt(List<EventFeatures> cluster, List<Integer> indexes) {
-        return indexes.stream().map(i -> cluster.get(i).article()).toList();
+    private record EventGraph(List<Article> articles, double[][] evidence, boolean[][] linked) {
+
+        static EventGraph of(List<Article> articles) {
+            List<EventFeatures> features = articles.stream().map(EventFeatures::of).toList();
+            int size = features.size();
+            double[][] evidence = new double[size][size];
+            boolean[][] linked = new boolean[size][size];
+            for (int i = 0; i < size; i++) {
+                for (int j = i + 1; j < size; j++) {
+                    EventOverlap overlap = features.get(i).overlapWith(features.get(j));
+                    evidence[i][j] = evidence[j][i] = overlap.evidence();
+                    linked[i][j] = linked[j][i] = overlap.isSameStory();
+                }
+            }
+            return new EventGraph(articles, evidence, linked);
+        }
+
+        List<List<Integer>> connectedParts(List<Integer> indexes) {
+            Set<Integer> unvisited = new LinkedHashSet<>(indexes);
+            List<List<Integer>> parts = new ArrayList<>();
+            for (Integer start : indexes) {
+                if (!unvisited.remove(start)) continue;
+                List<Integer> part = new ArrayList<>(List.of(start));
+                for (int k = 0; k < part.size(); k++) {
+                    boolean[] neighbors = linked[part.get(k)];
+                    List<Integer> found = unvisited.stream().filter(i -> neighbors[i]).toList();
+                    found.forEach(unvisited::remove);
+                    part.addAll(found);
+                }
+                part.sort(Comparator.naturalOrder());
+                parts.add(part);
+            }
+            return parts;
+        }
+
+        List<Integer> withCopies(int index, List<Integer> cluster) {
+            return cluster.stream().filter(i -> i == index || evidence[i][index] >= COPIED_ARTICLE_EVIDENCE).toList();
+        }
+
+        double averageEvidenceBetween(List<Integer> a, List<Integer> b) {
+            return a.stream()
+                    .flatMapToDouble(i -> b.stream().mapToDouble(j -> evidence[i][j]))
+                    .average()
+                    .orElse(0);
+        }
+
+        List<Article> articlesAt(List<Integer> indexes) {
+            return indexes.stream().map(articles::get).toList();
+        }
     }
 
     // 한 매체가 같은 사건을 여러 번 써도 한 곳으로 센다. 매체 수가 곧 중요도 신호이기 때문이다.
@@ -393,9 +439,36 @@ public class ArticleService {
         }
 
         boolean isSameEvent(EventFeatures other) {
-            return overlapRatio(title, other.title) >= SAME_EVENT_TITLE_OVERLAP
-                    || overlapRatio(summary, other.summary) >= SAME_EVENT_SUMMARY_OVERLAP
-                    || overlapRatio(body, other.body) >= SAME_EVENT_BODY_OVERLAP;
+            return overlapWith(other).isSameEvent();
+        }
+
+        EventOverlap overlapWith(EventFeatures other) {
+            return new EventOverlap(
+                    overlapRatio(title, other.title),
+                    overlapRatio(summary, other.summary),
+                    overlapRatio(body, other.body));
+        }
+    }
+
+    private record EventOverlap(double title, double summary, double body) {
+
+        double evidence() {
+            return title + summary + body;
+        }
+
+        boolean isSameEvent() {
+            return title >= SAME_EVENT_TITLE_OVERLAP || matchesContent();
+        }
+
+        // 요약과 본문이 모두 있는 기사를 묶을 때만 쓴다. 헤드라인처럼 요약이 없으면 합이 낮게 나와 기준이 맞지 않는다.
+        boolean isSameStory() {
+            return matchesContent()
+                    || evidence() >= SAME_EVENT_EVIDENCE
+                    || (title >= SAME_EVENT_TITLE_OVERLAP && evidence() >= TITLE_MATCH_MIN_EVIDENCE);
+        }
+
+        private boolean matchesContent() {
+            return summary >= SAME_EVENT_SUMMARY_OVERLAP || body >= SAME_EVENT_BODY_OVERLAP;
         }
     }
 
