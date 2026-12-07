@@ -17,7 +17,7 @@ public enum NewsSource {
     KHAN_POLITICS("경향신문", "https://www.khan.co.kr/rss/rssdata/politic_news.xml", "정치"),
     CHOSUN_POLITICS("조선일보", "https://www.chosun.com/arc/outboundfeeds/rss/category/politics/?outputType=xml", "정치"),
     DONGA_POLITICS("동아일보", "https://rss.donga.com/politics.xml", "정치"),
-    SBS_POLITICS("SBS", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=02", "정치"),
+    SBS_POLITICS("SBS", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=01", "정치"),
 
     // 경제
     YONHAP_ECONOMY("연합뉴스", "https://www.yna.co.kr/rss/economy.xml", "경제"),
@@ -25,7 +25,7 @@ public enum NewsSource {
     KHAN_ECONOMY("경향신문", "https://www.khan.co.kr/rss/rssdata/economy_news.xml", "경제"),
     CHOSUN_ECONOMY("조선일보", "https://www.chosun.com/arc/outboundfeeds/rss/category/economy/?outputType=xml", "경제"),
     DONGA_ECONOMY("동아일보", "https://rss.donga.com/economy.xml", "경제"),
-    SBS_ECONOMY("SBS", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=03", "경제"),
+    SBS_ECONOMY("SBS", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=02", "경제"),
 
     // 사회
     YONHAP_SOCIETY("연합뉴스", "https://www.yna.co.kr/rss/society.xml", "사회"),
@@ -33,6 +33,7 @@ public enum NewsSource {
     KHAN_SOCIETY("경향신문", "https://www.khan.co.kr/rss/rssdata/society_news.xml", "사회"),
     CHOSUN_SOCIETY("조선일보", "https://www.chosun.com/arc/outboundfeeds/rss/category/national/?outputType=xml", "사회"),
     DONGA_SOCIETY("동아일보", "https://rss.donga.com/national.xml", "사회"),
+    SBS_SOCIETY("SBS", "https://news.sbs.co.kr/news/SectionRssFeed.do?sectionId=03", "사회"),
 
     // 연예/문화
     YONHAP_ENTERTAINMENT("연합뉴스", "https://www.yna.co.kr/rss/entertainment.xml", "연예/문화"),
@@ -53,7 +54,10 @@ public enum NewsSource {
     DONGA_WORLD("동아일보", "https://rss.donga.com/international.xml", "세계"),
 
     // IT/과학
-    ETNEWS("전자신문", "https://rss.etnews.com/Section901.xml", "IT/과학"),
+    ETNEWS("전자신문", "https://rss.etnews.com/04.xml", "IT/과학"),
+    ETNEWS_TELECOM("전자신문", "https://rss.etnews.com/03.xml", "IT/과학"),
+    ETNEWS_ELECTRONICS("전자신문", "https://rss.etnews.com/06.xml", "IT/과학"),
+    ETNEWS_SCIENCE("전자신문", "https://rss.etnews.com/20.xml", "IT/과학"),
     ZDNET_KOREA("ZDnet코리아", "https://feeds.feedburner.com/zdkorea", "IT/과학"),
     YONHAP_IT("연합뉴스", "https://www.yna.co.kr/rss/it.xml", "IT/과학"),
     HANI_SCIENCE("한겨레", "https://www.hani.co.kr/rss/science", "IT/과학"),
