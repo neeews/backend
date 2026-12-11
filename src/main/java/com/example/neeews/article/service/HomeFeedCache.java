@@ -21,7 +21,7 @@ public class HomeFeedCache {
     private static final Duration FEED_TTL = Duration.ofSeconds(60);
     // 하루 치 순위를 새로 계산하는 값이라 일반 목록보다 길게 둔다.
     private static final Duration TODAY_TTL = Duration.ofMinutes(5);
-    // 요약 배치가 매시간 새로 채운다. 그보다 길게 둬야 배치 사이에 만료돼 방문자가 계산을 기다리는 일이 없다.
+    // 요약 배치가 30분마다 새로 채운다. 그보다 길게 둬야 배치 사이에 만료돼 방문자가 계산을 기다리는 일이 없다.
     private static final Duration RECENT_TTL = Duration.ofHours(2);
     private static final String TODAY_KEY = "today";
     private static final String RECENT_KEY = "recent";

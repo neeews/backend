@@ -6,7 +6,7 @@ import lombok.Getter;
 
 import java.time.LocalDateTime;
 
-// 요약은 매시간 배치가 채우므로 막 올라온 기사는 summary가 null일 수 있다. 그때도 보여줄 수 있게 제목을 함께 내린다.
+// 요약은 30분마다 배치가 채우므로 막 올라온 기사는 summary가 null일 수 있다. 그때도 보여줄 수 있게 제목을 함께 내린다.
 @Getter
 @Builder(toBuilder = true)
 public class HighlightResponse {

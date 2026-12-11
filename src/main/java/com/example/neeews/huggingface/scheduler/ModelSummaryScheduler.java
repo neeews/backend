@@ -16,8 +16,8 @@ public class ModelSummaryScheduler {
 
     private final ModelSummaryService modelSummaryService;
 
-    // 기사 요약(매시 10분)과 겹치지 않는 시각에 돈다.
-    @Scheduled(cron = "0 40 * * * *")
+    // 기사 요약·설명(매시 10분·40분)과 겹치지 않는 시각에 돈다.
+    @Scheduled(cron = "0 25 * * * *")
     public void summarize() {
         try {
             modelSummaryService.summarizeBatch();
